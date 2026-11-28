@@ -5,12 +5,17 @@
 #include <DHT_U.h>
 #include <DHT.h>
 
+// Screen wiring :
+// - SDA : A4
+// - SCL : A5
 #define SCREEN_I2C_ADDR 0x3C
 #define SCREEN_WIDTH 128
 #define SCREEN_HEIGHT 64
 // {1, 2}
 #define TEXT_SIZE 2
 
+// Temp sensor wiring :
+// - data : 2
 #define DHTPIN 2
 #define DHTTYPE DHT11
 
