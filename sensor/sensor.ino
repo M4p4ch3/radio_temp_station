@@ -10,8 +10,14 @@
 
 #define PIN_CE 7
 #define PIN_CSN 8
-#define PIPE_ID 0U
-#define PIPE_NAME "PIPE1"
+// Pipe name/address is 5 characters long
+#define PIPE_NAME_LEN sizeof("12345")
+// Sensor to display
+#define PIPE_ID_STOD 0U
+#define PIPE_NAME_STOD "PSTOD"
+// Display to sensor
+#define PIPE_ID_DTOS 1U
+#define PIPE_NAME_DTOS "PDTOS"
 #define RADIO_MSG_LEN 32U
 
 // Temp sensor wiring :
@@ -23,7 +29,7 @@
 char print_buf[PRINT_BUF_LEN] = "";
 #endif
 
-const byte PIPE_ADDR[6] = PIPE_NAME;
+const byte PIPE_ADDR_LIST[][PIPE_NAME_LEN] = {PIPE_NAME_STOD, PIPE_NAME_DTOS};
 char radio_msg[RADIO_MSG_LEN] = "";
 RF24 radio(PIN_CE, PIN_CSN);
 
@@ -35,10 +41,11 @@ void setup() {
 #endif
 
   radio.begin();
-  radio.openWritingPipe(PIPE_ADDR);
+  radio.openWritingPipe(PIPE_ADDR_LIST[PIPE_ID_STOD]);
+  radio.openReadingPipe(PIPE_ID_DTOS, PIPE_ADDR_LIST[PIPE_ID_DTOS]);
   // RF24_PA_MIN, RF24_PA_LOW, RF24_PA_HIGH, RF24_PA_MAX
-  radio.setPALevel(RF24_PA_HIGH);
-  radio.stopListening();
+  radio.setPALevel(RF24_PA_MIN);
+  radio.startListening();
 
   dht.begin();
 }
@@ -47,39 +54,63 @@ void setup() {
 #define FLOAT_DEC_NB 2U
 
 #define MS_PER_S 1000U
-#define RADIO_MSG_DELAY_MS 1U * MS_PER_S
-#define LOOP_DELAY_MS 10U * MS_PER_S
+#define RADIO_MSG_DELAY_MS 100U
+#define TX_DELAY_MS 15U * MS_PER_S
 
 void loop() {
-  static uint8_t radio_msg_cnt = 0U;
+  static bool b_request_to_send = false;
+  static unsigned long time_tx_last = 0LU;
   static char float_buf[FLOAT_BUF_LEN] = "";
+  float temp = 0.0;
+  float hum = 0.0;
 
-  float temp = dht.readTemperature();
-  float hum = dht.readHumidity();
+  if (millis() - time_tx_last >= TX_DELAY_MS || b_request_to_send) {
+    if (b_request_to_send) {
+      delay(RADIO_MSG_DELAY_MS);
+    }
+
+    temp = dht.readTemperature();
+    hum = dht.readHumidity();
 #ifdef DEBUG
-  Serial.print("temp == " + String(temp) + "\n");
-  Serial.print("hum == " + String(hum) + "\n");
+    Serial.print("temp == " + String(temp) + "\n");
+    Serial.print("hum == " + String(hum) + "\n");
 #endif
 
-  dtostrf(temp, FLOAT_BUF_LEN - 1U, FLOAT_DEC_NB, float_buf);
-  snprintf(radio_msg, sizeof(radio_msg), "T%s", float_buf);
-#ifdef DEBUG
-  snprintf(print_buf, PRINT_BUF_LEN, "radio_msg %u == %s\n", radio_msg_cnt, radio_msg);
-  Serial.print(print_buf);
-#endif
-  radio.write(&radio_msg, sizeof(radio_msg));
-  radio_msg_cnt += 1U;
-  delay(RADIO_MSG_DELAY_MS);
+    radio.stopListening();
 
-  dtostrf(hum, FLOAT_BUF_LEN - 1U, FLOAT_DEC_NB, float_buf);
-  snprintf(radio_msg, sizeof(radio_msg), "H%s", float_buf);
+    dtostrf(temp, FLOAT_BUF_LEN - 1U, FLOAT_DEC_NB, float_buf);
+    snprintf(radio_msg, sizeof(radio_msg), "T%s", float_buf);
+    radio.write(&radio_msg, sizeof(radio_msg));
 #ifdef DEBUG
-  snprintf(print_buf, PRINT_BUF_LEN, "radio_msg %u == %s\n", radio_msg_cnt, radio_msg);
-  Serial.print(print_buf);
+    snprintf(print_buf, PRINT_BUF_LEN, "RF24 TX : \"%s\"\n", radio_msg);
+    Serial.print(print_buf);
 #endif
-  radio.write(&radio_msg, sizeof(radio_msg));
-  radio_msg_cnt += 1U;
-  delay(RADIO_MSG_DELAY_MS);
+    delay(RADIO_MSG_DELAY_MS);
 
-  delay(LOOP_DELAY_MS);
+    dtostrf(hum, FLOAT_BUF_LEN - 1U, FLOAT_DEC_NB, float_buf);
+    snprintf(radio_msg, sizeof(radio_msg), "H%s", float_buf);
+    radio.write(&radio_msg, sizeof(radio_msg));
+#ifdef DEBUG
+    snprintf(print_buf, PRINT_BUF_LEN, "RF24 TX : \"%s\"\n", radio_msg);
+    Serial.print(print_buf);
+#endif
+    delay(RADIO_MSG_DELAY_MS);
+
+    radio.startListening();
+    time_tx_last = millis();
+    b_request_to_send = false;
+  }
+
+  if (radio.available()) {
+    radio.read(&radio_msg, sizeof(radio_msg));
+#ifdef DEBUG
+    snprintf(print_buf, PRINT_BUF_LEN, "RF24 RX : \"%s\"\n", radio_msg);
+    Serial.print(print_buf);
+#endif
+    if (strcmp(radio_msg, "RTS") == 0) {
+      b_request_to_send = true;
+    }
+  }
+
+  delay(5);
 }

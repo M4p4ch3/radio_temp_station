@@ -11,9 +11,17 @@
 
 #define PIN_CE 7
 #define PIN_CSN 8
-#define PIPE_ID 0U
-#define PIPE_NAME "PIPE1"
+// Pipe name/address is 5 characters long
+#define PIPE_NAME_LEN sizeof("12345")
+// Sensor to display
+#define PIPE_ID_STOD 1U
+#define PIPE_NAME_STOD "PSTOD"
+// Display to sensor
+#define PIPE_ID_DTOS 0U
+#define PIPE_NAME_DTOS "PDTOS"
 #define RADIO_MSG_LEN 32U
+
+#define BUTTON_PIN 2
 
 // Screen wiring :
 // - SDA : A4
@@ -28,7 +36,7 @@
 char print_buf[PRINT_BUF_LEN] = "";
 #endif
 
-const byte PIPE_ADDR[6] = PIPE_NAME;
+const byte PIPE_ADDR_LIST[][PIPE_NAME_LEN] = {PIPE_NAME_DTOS, PIPE_NAME_STOD};
 char radio_msg[RADIO_MSG_LEN] = "";
 RF24 radio(PIN_CE, PIN_CSN);
 
@@ -40,9 +48,10 @@ void setup() {
 #endif
 
   radio.begin();
-  radio.openReadingPipe(PIPE_ID, PIPE_ADDR);
+  radio.openWritingPipe(PIPE_ADDR_LIST[PIPE_ID_DTOS]);
+  radio.openReadingPipe(PIPE_ID_STOD, PIPE_ADDR_LIST[PIPE_ID_STOD]);
   // RF24_PA_MIN, RF24_PA_LOW, RF24_PA_HIGH, RF24_PA_MAX
-  radio.setPALevel(RF24_PA_HIGH);
+  radio.setPALevel(RF24_PA_MIN);
   radio.startListening();
 
   if (!display.begin(SSD1306_SWITCHCAPVCC, SCREEN_I2C_ADDR)) {
@@ -52,6 +61,8 @@ void setup() {
     for (;;);
   }
 
+  pinMode(BUTTON_PIN, INPUT);
+
   display.setTextSize(TEXT_SIZE);
   display.setTextColor(SSD1306_WHITE);
 }
@@ -60,20 +71,20 @@ void setup() {
 
 void loop() {
   static bool b_data_rx = false;
+  static bool b_data_tx = false;
   static bool b_display = false;
-  static uint8_t message_cnt = 0U;
   static unsigned long display_refresh_time = 0U;
   static float temp = 0.0;
   static float hum = 0.0;
 
   b_data_rx = false;
+  b_data_tx = false;
   b_display = false;
 
   if (radio.available()) {
     radio.read(&radio_msg, sizeof(radio_msg));
-    message_cnt += 1U;
 #ifdef DEBUG
-    snprintf(print_buf, PRINT_BUF_LEN, "Message %03u : \"%s\"\n", message_cnt, radio_msg);
+    snprintf(print_buf, PRINT_BUF_LEN, "RF24 RX : \"%s\"\n", radio_msg);
     Serial.print(print_buf);
 #endif
 
@@ -93,7 +104,31 @@ void loop() {
     }
   }
 
-  if (b_data_rx || millis() - display_refresh_time >= RX_DISP_TIME_MS) {
+  static int button_state_prev = LOW;
+  int button_state = digitalRead(BUTTON_PIN);
+  bool b_request_to_send = false;
+  if (button_state != button_state_prev) {
+    if (button_state == HIGH) {
+      b_request_to_send = true;
+    }
+
+    button_state_prev = button_state;
+  }
+
+  if (b_request_to_send) {
+    radio.stopListening();
+    snprintf(radio_msg, RADIO_MSG_LEN, "RTS");
+    radio.write(radio_msg, sizeof(radio_msg));
+#ifdef DEBUG
+    snprintf(print_buf, PRINT_BUF_LEN, "TX message : \"%s\"\n", radio_msg);
+    Serial.print(print_buf);
+#endif
+    b_data_tx = true;
+    delay(5);
+    radio.startListening();
+  }
+
+  if (b_data_rx || b_data_tx || millis() - display_refresh_time >= RX_DISP_TIME_MS) {
     b_display = true;
   }
 
@@ -112,6 +147,9 @@ void loop() {
     display.print("\n");
     display.print("T: " + String(temp) + " C\n");
     display.print("H: " + String(hum) + " %\n");
+    if (b_data_tx) {
+      display.print("TX\n");
+    }
     if (b_data_rx) {
       display.print("        RX\n");
     }
@@ -120,4 +158,6 @@ void loop() {
     display_refresh_time = millis();
     b_display = false;
   }
+
+  delay(5);
 }
