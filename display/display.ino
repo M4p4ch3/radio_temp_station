@@ -74,8 +74,8 @@ void loop() {
   static bool b_data_tx = false;
   static bool b_display = false;
   static unsigned long display_refresh_time = 0U;
-  static float temp = 0.0;
-  static float hum = 0.0;
+  static char s_temp[6U] = "";
+  static char s_hum[6U] = "";
 
   b_data_rx = false;
   b_data_tx = false;
@@ -90,14 +90,14 @@ void loop() {
 
     b_data_rx = true;
     if (radio_msg[0U] == 'T') {
-      temp = atof(&radio_msg[1U]);
+      snprintf(&s_temp[0U], 6U, &radio_msg[1U]);
 #ifdef DEBUG
-      Serial.print("temp == " + String(temp) + "\n");
+      Serial.print("s_temp == " + String(s_temp) + "\n");
 #endif
     } else if (radio_msg[0U] == 'H') {
-      hum = atof(&radio_msg[1U]);
+      snprintf(&s_hum[0U], 6U, &radio_msg[1U]);
 #ifdef DEBUG
-      Serial.print("hum == " + String(hum) + "\n");
+      Serial.print("hum == " + String(s_hum) + "\n");
 #endif
     } else {
       b_data_rx = false;
@@ -145,13 +145,19 @@ void loop() {
     display.print("    " + String(hum) + " /100\n");
 #elif TEXT_SIZE == 2
     display.print("\n");
-    display.print("T: " + String(temp) + " C\n");
-    display.print("H: " + String(hum) + " %\n");
+    display.print("T: " + String(s_temp) + " C\n");
+    display.print("H: " + String(s_hum) + " %\n");
     if (b_data_tx) {
-      display.print("TX\n");
+      display.print("TX");
+      b_data_tx = false;
+    } else {
+      display.print("  ");
     }
     if (b_data_rx) {
-      display.print("        RX\n");
+      display.print("      RX\n");
+      b_data_rx = false;
+    } else {
+      display.print("        \n");
     }
 #endif
     display.display();
